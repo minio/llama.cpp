@@ -636,6 +636,11 @@ struct common_params {
     std::string slot_save_path;
     std::string media_path; // path to directory for loading media files
 
+    // slot save/restore format: "legacy" (default v1 single-blob) or
+    // "chunked" (v2 manifest + content-addressed chunks).
+    std::string slot_save_format = "legacy";
+    int32_t slot_chunk_tokens = 256; // window size used when slot_save_format=chunked
+
     float slot_prompt_similarity = 0.1f;
 
     // batched-bench params

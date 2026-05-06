@@ -3011,18 +3011,45 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
     ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_ENDPOINT_SLOTS"));
     add_opt(common_arg(
         {"--slot-save-path"}, "PATH",
-        "path to save slot kv cache (default: disabled)",
+        "path to save slot kv cache; either a local directory or a "
+        "<scheme>://... URI handled by a kv_store backend (default: disabled)",
         [](common_params & params, const std::string & value) {
             params.slot_save_path = value;
-            if (!fs_is_directory(params.slot_save_path)) {
-                throw std::invalid_argument("not a directory: " + value);
-            }
-            // if doesn't end with DIRECTORY_SEPARATOR, add it
-            if (!params.slot_save_path.empty() && params.slot_save_path[params.slot_save_path.size() - 1] != DIRECTORY_SEPARATOR) {
-                params.slot_save_path += DIRECTORY_SEPARATOR;
+            const auto colon = value.find("://");
+            const bool is_uri = colon != std::string::npos && colon > 0;
+            if (!is_uri) {
+                if (!fs_is_directory(params.slot_save_path)) {
+                    throw std::invalid_argument("not a directory: " + value);
+                }
+                if (!params.slot_save_path.empty() && params.slot_save_path[params.slot_save_path.size() - 1] != DIRECTORY_SEPARATOR) {
+                    params.slot_save_path += DIRECTORY_SEPARATOR;
+                }
+            } else if (params.slot_save_path.empty() || params.slot_save_path.back() != '/') {
+                // URIs always use '/' regardless of host OS.
+                params.slot_save_path += '/';
             }
         }
     ).set_examples({LLAMA_EXAMPLE_SERVER}));
+    add_opt(common_arg(
+        {"--slot-save-format"}, "FORMAT",
+        "slot save/restore on-disk format: \"legacy\" (single blob) or \"chunked\" (manifest + content-addressed chunks for cross-session prefix dedup) (default: legacy)",
+        [](common_params & params, const std::string & value) {
+            if (value != "legacy" && value != "chunked") {
+                throw std::invalid_argument("--slot-save-format must be \"legacy\" or \"chunked\"");
+            }
+            params.slot_save_format = value;
+        }
+    ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_SLOT_SAVE_FORMAT"));
+    add_opt(common_arg(
+        {"--slot-chunk-tokens"}, "N",
+        string_format("token-window size for chunked slot save format (default: %d)", params.slot_chunk_tokens),
+        [](common_params & params, int value) {
+            if (value <= 0) {
+                throw std::invalid_argument("--slot-chunk-tokens must be > 0");
+            }
+            params.slot_chunk_tokens = value;
+        }
+    ).set_examples({LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_SLOT_CHUNK_TOKENS"));
     add_opt(common_arg(
         {"--media-path"}, "PATH",
         "directory for loading local media files; files can be accessed via file:// URLs using relative paths (default: disabled)",

@@ -5,6 +5,7 @@
 #include "server-http.h"
 #include "server-task.h"
 #include "server-queue.h"
+#include "slot_v2.h"
 
 #include "build-info.h"
 #include "common.h"
@@ -2003,7 +2004,18 @@ private:
                     std::string filepath = task.slot_action.filepath;
 
                     const llama_tokens & tokens = slot->prompt.tokens.get_tokens();
-                    const size_t nwrite = llama_state_seq_save_file(ctx, filepath.c_str(), slot->id, tokens.data(), token_count);
+                    size_t nwrite = 0;
+                    if (params_base.slot_save_format == "chunked") {
+                        nwrite = llama_state_seq_save_file_v2(ctx, filepath.c_str(), slot->id,
+                                                   tokens.data(), token_count,
+                                                   (uint32_t) params_base.slot_chunk_tokens);
+                        if (nwrite == 0) {
+                            SRV_WRN("llama_state_seq_save_file_v2 returned 0; falling back to legacy save for %s\n", filename.c_str());
+                            nwrite = llama_state_seq_save_file(ctx, filepath.c_str(), slot->id, tokens.data(), token_count);
+                        }
+                    } else {
+                        nwrite = llama_state_seq_save_file(ctx, filepath.c_str(), slot->id, tokens.data(), token_count);
+                    }
 
                     const int64_t t_end = ggml_time_us();
                     const double t_save_ms = (t_end - t_start) / 1000.0;
@@ -2042,7 +2054,13 @@ private:
                     llama_tokens tokens;
                     tokens.resize(slot->n_ctx);
                     size_t token_count = 0;
-                    size_t nread = llama_state_seq_load_file(ctx, filepath.c_str(), slot->id, tokens.data(), tokens.size(), &token_count);
+                    size_t nread = 0;
+                    const int fmt = llama_state_seq_detect_format(filepath.c_str());
+                    if (fmt == 2) {
+                        nread = llama_state_seq_load_file_v2(ctx, filepath.c_str(), slot->id, tokens.data(), tokens.size(), &token_count);
+                    } else {
+                        nread = llama_state_seq_load_file(ctx, filepath.c_str(), slot->id, tokens.data(), tokens.size(), &token_count);
+                    }
                     if (nread == 0) {
                         slot->prompt.tokens.clear(); // KV may already been invalidated?
                         send_error(task, "Unable to restore slot, no available space in KV cache or invalid slot save file", ERROR_TYPE_INVALID_REQUEST);

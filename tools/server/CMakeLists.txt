@@ -1,5 +1,17 @@
 include_directories(${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
 
+# Vendored xxhash, shared with examples/gguf-hash. Built here as an OBJECT
+# library so server-context can pull it in without depending on the example.
+add_library(server-xxhash OBJECT
+    ${CMAKE_SOURCE_DIR}/examples/gguf-hash/deps/xxhash/xxhash.c
+)
+target_include_directories(server-xxhash PUBLIC
+    ${CMAKE_SOURCE_DIR}/examples/gguf-hash/deps
+)
+if (BUILD_SHARED_LIBS)
+    set_target_properties(server-xxhash PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
+
 # server-context containing the core server logic, used by llama-server and CLI
 
 set(TARGET server-context)
@@ -17,6 +29,8 @@ add_library(${TARGET} STATIC
     server-context.h
     server-tools.cpp
     server-tools.h
+    slot_v2.cpp
+    slot_v2.h
 )
 
 if (BUILD_SHARED_LIBS)
@@ -25,7 +39,9 @@ endif()
 
 target_include_directories(${TARGET} PRIVATE ../mtmd)
 target_include_directories(${TARGET} PRIVATE ${CMAKE_SOURCE_DIR})
+target_include_directories(${TARGET} PRIVATE ${CMAKE_SOURCE_DIR}/examples/gguf-hash/deps)
 target_link_libraries(${TARGET} PUBLIC llama-common mtmd ${CMAKE_THREAD_LIBS_INIT})
+target_link_libraries(${TARGET} PRIVATE server-xxhash ${CMAKE_DL_LIBS})
 
 
 # llama-server executable
